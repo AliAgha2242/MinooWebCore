@@ -8,6 +8,7 @@ using MinooWebCore.Persistence.StaticConfiguration;
 using System.IO.Compression;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using System.Text.Json;
 
 namespace MinooWebCore.Controllers;
 
@@ -54,6 +55,8 @@ public sealed class AdminController : Controller
             .OrderBy(x => x.Name).ToList();
         ViewBag.ReportLevels = (await _reportLevelRepository.FindAsync(x => x.IsActive, cancellationToken))
             .OrderBy(x => x.Id).ToList();
+        ViewBag.OperationTargetReports = (await _reportRepository.FindAsync(x => !x.IsDeleted, cancellationToken))
+            .OrderBy(x => x.Name).Select(x => new { x.Id, x.Name }).ToList();
 
         try
         {
@@ -209,7 +212,8 @@ public sealed class AdminController : Controller
             ReportLevelId = input.ReportLevelId,
             UseDefaultServer = input.UseDefaultServer,
             ServerTargets = input.SelectedServerVahedeTejariSNs.Select(id => new ReportDefinitionServer { VahedeTejariSN = id }).ToList(),
-            CreatedAtUtc = DateTime.UtcNow
+            CreatedAtUtc = DateTime.UtcNow,
+            OperationJson = NormalizeOperationJson(input.OperationJson)
         };
 
         AddParameterEntities(report, input.Parameters);
@@ -250,6 +254,7 @@ public sealed class AdminController : Controller
                 .Where(x => x is not null).Select(x => x!.VahedeTejariSN).ToList(),
             SqlQuery = report.SqlQuery ?? string.Empty,
             ExistingExcelFileName = report.ExcelFileName,
+            OperationJson = report.OperationJson ?? string.Empty,
             Parameters = parameters.OrderBy(x => x.SortOrder).Select(x => new ReportParameterInput
             {
                 Name = x.Name,
@@ -295,6 +300,7 @@ public sealed class AdminController : Controller
         report.SoftwareGroupId = input.SoftwareGroupId;
         report.ReportLevelId = input.ReportLevelId;
         report.UseDefaultServer = input.UseDefaultServer;
+        report.OperationJson = NormalizeOperationJson(input.OperationJson);
         report.UpdatedAtUtc = DateTime.UtcNow;
 
         if (input.Source == "Sql")
@@ -375,6 +381,15 @@ public sealed class AdminController : Controller
 
         TempData["AdminSuccessMessage"] = "گزارش حذف شد. اطلاعات آن به‌صورت Soft Delete در دیتابیس باقی مانده است.";
         return RedirectToAction(nameof(ManageReports));
+    }
+
+    private static string? NormalizeOperationJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        using var document = JsonDocument.Parse(json);
+        if (document.RootElement.ValueKind != JsonValueKind.Object)
+            throw new ArgumentException("ساختار تنظیمات عملیات معتبر نیست.");
+        return json;
     }
 
     private bool ValidateInput(CreateReportInput input, bool allowExistingExcel, bool hasExistingExcel = false)
@@ -532,6 +547,7 @@ public sealed class AdminController : Controller
         public string ExistingExcelFileName { get; set; } = string.Empty;
         public string SqlQuery { get; set; } = string.Empty;
         public List<ReportParameterInput> Parameters { get; set; } = [];
+        public string OperationJson { get; set; } = string.Empty;
     }
 
     public sealed class ReportParameterInput
