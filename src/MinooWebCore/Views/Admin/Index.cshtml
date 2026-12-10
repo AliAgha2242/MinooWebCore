@@ -14,7 +14,6 @@
     var reportLevels = ViewBag.ReportLevels as List<ReportLevel> ?? [];
     var availableServers = ViewBag.AvailableServers as List<ServerInfo> ?? [];
     var selectedServerIds = (Model.SelectedServerVahedeTejariSNs ?? []).ToHashSet();
-    var operationTargets = ViewBag.OperationTargetReports as IEnumerable<dynamic> ?? [];
     var operationReportsJson = ViewBag.OperationReportsJson as string ?? "[]";
     var savedOperationMappings = JsonSerializer.Serialize(Model.OperationMappings ?? [], new JsonSerializerOptions(JsonSerializerDefaults.Web));
 }
@@ -520,57 +519,6 @@
             updateServerSelection();
 
             updateOperationFields();
-            const operationEnabled = document.getElementById('operationEnabled');
-            const operationFields = document.getElementById('operationFields');
-            const operationTarget = document.getElementById('operationTargetReportId');
-            const operationCaption = document.getElementById('operationButtonText');
-            const operationMappings = document.getElementById('operationMappings');
-            const operationJson = document.getElementById('operationJson');
-            let savedOperation = null;
-            try { savedOperation = operationJson.value ? JSON.parse(operationJson.value) : null; } catch { savedOperation = null; }
-            operationEnabled.checked = !!savedOperation;
-            operationFields.hidden = !operationEnabled.checked;
-            if (savedOperation) {
-                operationTarget.value = savedOperation.targetReportId || '';
-                operationCaption.value = savedOperation.buttonText || 'مشاهده جزئیات';
-            }
-            async function loadOperationParameters(existing = []) {
-                operationMappings.replaceChildren();
-                if (!operationTarget.value) return;
-                const response = await fetch('@Url.Action("GetReportParameters", "Admin")?id=' + encodeURIComponent(operationTarget.value), { credentials: 'same-origin' });
-                if (!response.ok) { alert('دریافت پارامترهای گزارش مقصد ناموفق بود.'); return; }
-                const parameters = await response.json();
-                parameters.forEach(parameter => {
-                    const old = existing.find(item => (item.ParameterName || item.parameterName)?.toLowerCase() === parameter.name.toLowerCase()) || {};
-                    const row = document.createElement('div');
-                    row.className = 'report-parameter-card';
-                    row.dataset.parameterName = parameter.name;
-                    row.innerHTML = '<strong></strong><div class="report-parameter-grid"><div class="report-field"><label>نوع مقدار</label><select data-operation-mode><option value="column">ستون گزارش فعلی</option><option value="value">مقدار ثابت</option></select></div><div class="report-field"><label data-operation-value-label>نام ستون</label><input data-operation-value dir="ltr" /></div></div>';
-                    row.querySelector('strong').textContent = parameter.displayName + ' (' + parameter.name + ')';
-                    const mode = row.querySelector('[data-operation-mode]');
-                    const value = row.querySelector('[data-operation-value]');
-                    mode.value = (old.SourceType || old.source) === 'Fixed' || old.source === 'value' ? 'value' : 'column';
-                    value.value = old.SourceValue || old.value || '';
-                    mode.addEventListener('change', () => row.querySelector('[data-operation-value-label]').textContent = mode.value === 'column' ? 'نام ستون' : 'مقدار ثابت');
-                    mode.dispatchEvent(new Event('change'));
-                    operationMappings.appendChild(row);
-                });
-            }
-            operationEnabled.addEventListener('change', () => { operationFields.hidden = !operationEnabled.checked; if (!operationEnabled.checked) operationJson.value = ''; });
-            operationTarget.addEventListener('change', () => loadOperationParameters());
-            if (savedOperation?.targetReportId) loadOperationParameters(savedOperation.mappings || []);
-            document.getElementById('reportForm').addEventListener('submit', event => {
-                if (!operationEnabled.checked) { operationJson.value = ''; return; }
-                if (!operationTarget.value) { event.preventDefault(); alert('گزارش مقصد را انتخاب کنید.'); return; }
-                const mappings = [...operationMappings.querySelectorAll('.report-parameter-card')].map(row => ({
-                    ParameterName: row.dataset.parameterName,
-                    SourceType: row.querySelector('[data-operation-mode]').value === 'value' ? 'Fixed' : 'Column',
-                    SourceValue: row.querySelector('[data-operation-value]').value.trim()
-                }));
-                if (mappings.some(item => !item.value)) { event.preventDefault(); alert('برای تمام پارامترهای مقصد مقدار نگاشت را مشخص کنید.'); return; }
-                operationJson.value = JSON.stringify({ TargetReportId: Number(operationTarget.value), ButtonText: operationCaption.value.trim() || 'مشاهده', Mappings: mappings });
-            });
-
             const existingParameters = @Html.Raw(savedParameters);
             existingParameters.forEach(parameter => addParameter({
                 name: parameter.Name, displayName: parameter.DisplayName, type: parameter.Type,
