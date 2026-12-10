@@ -261,6 +261,6 @@ GO
 
 
 /* Optional nested-report operation configuration. */
-IF COL_LENGTH(N'dbo.ReportDefinitions', N'OperationJson') IS NULL
+IF COL_LENGTH(N'dbo.ReportDefinitions', N'OperationConfigJson') IS NULL
     ALTER TABLE dbo.ReportDefinitions ADD OperationJson NVARCHAR(MAX) NULL;
 GO
