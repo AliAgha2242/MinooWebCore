@@ -22,11 +22,11 @@ RUN dotnet publish "MinooWebCore.csproj" \
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 
-ENV ASPNETCORE_HTTP_PORTS=8080 \
+ENV ASPNETCORE_HTTP_PORTS=80 \
     ASPNETCORE_ENVIRONMENT=Production \
     DOTNET_RUNNING_IN_CONTAINER=true
 
-EXPOSE 8080
+EXPOSE 80
 
 COPY --from=build /app/publish .
 

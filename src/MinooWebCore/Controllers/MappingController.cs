@@ -56,7 +56,7 @@ public sealed class MappingController : ControllerBase
         var authorizedNames = await _menuAccessService.GetAuthorizedServerNamesAsync(
             userCode, "RunNegasht", HttpContext.RequestAborted);
         var authorizedNameSet = authorizedNames.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        servers = servers.Where(server => authorizedNameSet.Contains(server.ServerName)).ToList();
+        servers = servers.Where(server => authorizedNameSet.Contains(server.ServerName) || authorizedNameSet.Contains("bis")).ToList();
 
         var statuses = await Task.WhenAll(servers.Select(async server =>
         {
@@ -101,13 +101,13 @@ public sealed class MappingController : ControllerBase
         var authorizedNameSet = authorizedNames.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var selectedServers = configuredServers
             .Where(server => requestedIds.Contains(server.VahedeTejariSN) &&
-                             authorizedNameSet.Contains(server.ServerName))
+                             (authorizedNameSet.Contains(server.ServerName) || authorizedNameSet.Contains("bis")) )
             .ToList();
 
         if (selectedServers.Count != requestedIds.Count)
             return BadRequest(new { message = "یک یا چند سرور انتخاب‌شده در تنظیمات یا دسترسی کاربر معتبر نیست." });
 
-        var callSynchronous = _configuration.GetValue("Mapping:CallSynchronous", false);
+        var callSynchronous = _configuration.GetValue("Mapping:CallSynchronous", true);
 
         var results = await Task.WhenAll(selectedServers.Select(server =>
             ExecuteForServerAsync(server, serviceUserId, serviceUserPassword, callSynchronous)));
@@ -139,7 +139,7 @@ public sealed class MappingController : ControllerBase
 
         try
         {
-            var endpoint = new UriBuilder(Uri.UriSchemeHttp, server.ServerName)
+            var endpoint = new UriBuilder(Uri.UriSchemeHttp, server.ServerIp)
             {
                 Path = EndpointPath
             }.Uri.AbsoluteUri;

@@ -1,16 +1,18 @@
-using System.IO.Compression;
-using System.Text.RegularExpressions;
-using System.Xml.Linq;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using MinooWebCore.Authorization;
 using MinooWebCore.Data;
 using MinooWebCore.Data.Models;
 using MinooWebCore.Persistence.StaticConfiguration;
+using System.IO.Compression;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
 
 namespace MinooWebCore.Controllers;
 
 [Authorize]
+[MenuAccess("AdminGroups")]
 public sealed class AdminController : Controller
 {
     private const string CreateReportSection = "create-report";

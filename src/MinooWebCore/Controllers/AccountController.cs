@@ -60,7 +60,7 @@ public sealed class AccountController : Controller
         {
             new(ClaimTypes.NameIdentifier, authenticatedUser.UserId.ToString()),
             new(ClaimTypes.Name, authenticatedUser.UserName),
-            new("UserCode", authenticatedUser.UserCode),
+            new("UserCode", authenticatedUser.UserCode ?? authenticatedUser.UserId.ToString()),
             new(ClaimTypes.Role, "User")
         };
 
