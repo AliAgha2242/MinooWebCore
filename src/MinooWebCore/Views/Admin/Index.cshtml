@@ -248,27 +248,7 @@
                     </div>
                 </section>
 
-                <section class="report-form-section">
-                    <div class="report-section-heading"><span class="report-step">بخش ۶</span><div><h3>عملیات گزارش مقصد</h3><p>در صورت نیاز، از هر ردیف این گزارش یک گزارش دیگر را باز کنید.</p></div></div>
-                    <label class="report-checkbox">
-                        <input type="checkbox" id="operationEnabled" />
-                        <span class="report-checkbox-mark"></span>
-                        <span class="report-checkbox-copy"><strong>فعال‌سازی عملیات</strong><small>حداکثر یک عملیات برای هر گزارش قابل تعریف است.</small></span>
-                    </label>
-                    <div id="operationFields" hidden>
-                        <div class="report-basic-grid">
-                            <div class="report-field"><label for="operationTargetReportId">گزارش مقصد</label>
-                                <select id="operationTargetReportId"><option value="">انتخاب گزارش مقصد</option>
-                                @foreach (var target in operationTargets) { <option value="@target.Id">@target.Name</option> }
-                                </select>
-                            </div>
-                            <div class="report-field"><label for="operationButtonText">عنوان دکمه</label><input id="operationButtonText" maxlength="60" value="مشاهده جزئیات" /></div>
-                        </div>
-                        <div id="operationMappings" class="report-parameter-list"></div>
-                        <p class="report-field-help">برای هر پارامتر مقصد، نام ستون خروجی گزارش فعلی یا یک مقدار ثابت را وارد کنید. نام ستون باید دقیقاً با یکی از ستون‌های خروجی منبع SQL یا Excel یکسان باشد.</p>
-                    </div>
-                    <input asp-for="OperationJson" type="hidden" id="operationJson" />
-                </section>
+
 
                 <div class="report-form-actions">
                     <button type="submit" class="report-submit-button"><span>✓</span> @(isEdit ? "ذخیره تغییرات" : "ذخیره گزارش")</button>
