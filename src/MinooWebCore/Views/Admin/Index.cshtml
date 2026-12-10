@@ -541,7 +541,7 @@
                 if (!response.ok) { alert('دریافت پارامترهای گزارش مقصد ناموفق بود.'); return; }
                 const parameters = await response.json();
                 parameters.forEach(parameter => {
-                    const old = existing.find(item => item.parameterName?.toLowerCase() === parameter.name.toLowerCase()) || {};
+                    const old = existing.find(item => (item.ParameterName || item.parameterName)?.toLowerCase() === parameter.name.toLowerCase()) || {};
                     const row = document.createElement('div');
                     row.className = 'report-parameter-card';
                     row.dataset.parameterName = parameter.name;
@@ -549,8 +549,8 @@
                     row.querySelector('strong').textContent = parameter.displayName + ' (' + parameter.name + ')';
                     const mode = row.querySelector('[data-operation-mode]');
                     const value = row.querySelector('[data-operation-value]');
-                    mode.value = old.source || 'column';
-                    value.value = old.value || '';
+                    mode.value = (old.SourceType || old.source) === 'Fixed' || old.source === 'value' ? 'value' : 'column';
+                    value.value = old.SourceValue || old.value || '';
                     mode.addEventListener('change', () => row.querySelector('[data-operation-value-label]').textContent = mode.value === 'column' ? 'نام ستون' : 'مقدار ثابت');
                     mode.dispatchEvent(new Event('change'));
                     operationMappings.appendChild(row);
@@ -563,12 +563,12 @@
                 if (!operationEnabled.checked) { operationJson.value = ''; return; }
                 if (!operationTarget.value) { event.preventDefault(); alert('گزارش مقصد را انتخاب کنید.'); return; }
                 const mappings = [...operationMappings.querySelectorAll('.report-parameter-card')].map(row => ({
-                    parameterName: row.dataset.parameterName,
-                    source: row.querySelector('[data-operation-mode]').value,
-                    value: row.querySelector('[data-operation-value]').value.trim()
+                    ParameterName: row.dataset.parameterName,
+                    SourceType: row.querySelector('[data-operation-mode]').value === 'value' ? 'Fixed' : 'Column',
+                    SourceValue: row.querySelector('[data-operation-value]').value.trim()
                 }));
                 if (mappings.some(item => !item.value)) { event.preventDefault(); alert('برای تمام پارامترهای مقصد مقدار نگاشت را مشخص کنید.'); return; }
-                operationJson.value = JSON.stringify({ targetReportId: Number(operationTarget.value), buttonText: operationCaption.value.trim() || 'مشاهده', mappings });
+                operationJson.value = JSON.stringify({ TargetReportId: Number(operationTarget.value), ButtonText: operationCaption.value.trim() || 'مشاهده', Mappings: mappings });
             });
 
             const existingParameters = @Html.Raw(savedParameters);
