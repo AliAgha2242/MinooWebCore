@@ -258,3 +258,9 @@ ALTER TABLE dbo.ReportParameters ADD CONSTRAINT CK_ReportParameters_Type
     CHECK (Type IN (N'Text', N'Number', N'Date', N'PersianDate', N'Time', N'DateTime',
                     N'Checkbox', N'RadioButton', N'ListBox', N'ComboBox'));
 GO
+
+
+/* Optional nested-report operation configuration. */
+IF COL_LENGTH(N'dbo.ReportDefinitions', N'OperationJson') IS NULL
+    ALTER TABLE dbo.ReportDefinitions ADD OperationJson NVARCHAR(MAX) NULL;
+GO
