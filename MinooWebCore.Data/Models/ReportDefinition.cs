@@ -15,7 +15,8 @@ public sealed class ReportDefinition
     // Legacy field retained for backward compatibility; new reports use ServerTargets.
     public decimal? SpecificServerVahedeTejariSN { get; set; }
     public bool UseDefaultServer { get; set; } = true;
-    public string? OperationJson { get; set; }
+    public string? OperationConfigJson { get; set; }
+
     public ICollection<ReportDefinitionServer> ServerTargets { get; set; } = new List<ReportDefinitionServer>();
     public SoftwareGroup SoftwareGroup { get; set; } = null!;
     public ReportLevel ReportLevel { get; set; } = null!;

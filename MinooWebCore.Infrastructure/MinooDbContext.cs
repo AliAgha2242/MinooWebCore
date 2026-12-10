@@ -35,7 +35,7 @@ public sealed class MinooDbContext(DbContextOptions<MinooDbContext> options) : D
             entity.Property(x => x.SourceType).HasMaxLength(20).IsRequired();
             entity.Property(x => x.ExcelFileName).HasMaxLength(260);
             entity.Property(x => x.ExcelContent).HasColumnType("varbinary(max)");
-            entity.Property(x => x.OperationJson).HasColumnType("nvarchar(max)");
+            entity.Property(x => x.OperationConfigJson).HasColumnType("nvarchar(max)");
             entity.Property(x => x.SpecificServerVahedeTejariSN).HasPrecision(18, 3);
             entity.HasMany(x => x.ServerTargets)
                 .WithOne(x => x.Report)

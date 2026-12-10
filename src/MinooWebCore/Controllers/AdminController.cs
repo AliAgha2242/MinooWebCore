@@ -55,8 +55,21 @@ public sealed class AdminController : Controller
             .OrderBy(x => x.Name).ToList();
         ViewBag.ReportLevels = (await _reportLevelRepository.FindAsync(x => x.IsActive, cancellationToken))
             .OrderBy(x => x.Id).ToList();
-        ViewBag.OperationTargetReports = (await _reportRepository.FindAsync(x => !x.IsDeleted, cancellationToken))
-            .OrderBy(x => x.Name).Select(x => new { x.Id, x.Name }).ToList();
+
+        var availableReports = (await _reportRepository.FindAsync(x => !x.IsDeleted, cancellationToken))
+            .OrderBy(x => x.Name).ToList();
+        var availableReportIds = availableReports.Select(x => x.Id).ToArray();
+        var availableParameters = availableReportIds.Length == 0
+            ? new List<ReportParameterDefinition>()
+            : await _parameterRepository.FindAsync(x => availableReportIds.Contains(x.ReportDefinitionId), cancellationToken);
+        ViewBag.OperationReportsJson = JsonSerializer.Serialize(availableReports.Select(report => new
+        {
+            id = report.Id,
+            name = report.Name,
+            parameters = availableParameters.Where(parameter => parameter.ReportDefinitionId == report.Id)
+                .OrderBy(parameter => parameter.SortOrder)
+                .Select(parameter => new { name = parameter.Name, displayName = parameter.DisplayName, type = parameter.Type })
+        }));
 
         try
         {
@@ -186,7 +199,8 @@ public sealed class AdminController : Controller
         ViewBag.IsEdit = false;
 
         if (!await ValidateReportMetadataAsync(input, cancellationToken) ||
-            !ValidateInput(input, allowExistingExcel: false))
+            !ValidateInput(input, allowExistingExcel: false) ||
+            !await ValidateOperationAsync(input, null, cancellationToken))
             return View("Index", input);
 
         byte[]? excelContent = null;
@@ -211,9 +225,9 @@ public sealed class AdminController : Controller
             SoftwareGroupId = input.SoftwareGroupId,
             ReportLevelId = input.ReportLevelId,
             UseDefaultServer = input.UseDefaultServer,
+            OperationConfigJson = BuildOperationConfig(input),
             ServerTargets = input.SelectedServerVahedeTejariSNs.Select(id => new ReportDefinitionServer { VahedeTejariSN = id }).ToList(),
-            CreatedAtUtc = DateTime.UtcNow,
-            OperationJson = NormalizeOperationJson(input.OperationJson)
+            CreatedAtUtc = DateTime.UtcNow
         };
 
         AddParameterEntities(report, input.Parameters);
@@ -254,7 +268,6 @@ public sealed class AdminController : Controller
                 .Where(x => x is not null).Select(x => x!.VahedeTejariSN).ToList(),
             SqlQuery = report.SqlQuery ?? string.Empty,
             ExistingExcelFileName = report.ExcelFileName,
-            OperationJson = report.OperationJson ?? string.Empty,
             Parameters = parameters.OrderBy(x => x.SortOrder).Select(x => new ReportParameterInput
             {
                 Name = x.Name,
@@ -264,7 +277,16 @@ public sealed class AdminController : Controller
                 DisplayNameField = x.DisplayNameField ?? string.Empty,
                 ValueField = x.ValueField ?? string.Empty,
                 Options = x.Options ?? string.Empty
-            }).ToList()
+            }).ToList(),
+            OperationEnabled = TryReadOperation(report.OperationConfigJson, out var savedOperation),
+            OperationButtonText = savedOperation?.ButtonText ?? string.Empty,
+            OperationTargetReportId = savedOperation?.TargetReportId,
+            OperationMappings = savedOperation?.Mappings.Select(mapping => new ReportOperationMappingInput
+            {
+                ParameterName = mapping.ParameterName,
+                SourceType = mapping.SourceType,
+                SourceValue = mapping.SourceValue
+            }).ToList() ?? []
         };
 
         await PrepareReportFormAsync(cancellationToken);
@@ -286,7 +308,8 @@ public sealed class AdminController : Controller
             return NotFound();
 
         if (!await ValidateReportMetadataAsync(input, cancellationToken) ||
-            !ValidateInput(input, allowExistingExcel: true, hasExistingExcel: report.ExcelContent is { Length: > 0 }))
+            !ValidateInput(input, allowExistingExcel: true, hasExistingExcel: report.ExcelContent is { Length: > 0 }) ||
+            !await ValidateOperationAsync(input, report.Id, cancellationToken))
         {
             input.ExistingExcelFileName = report.ExcelFileName;
             return View("Index", input);
@@ -300,7 +323,7 @@ public sealed class AdminController : Controller
         report.SoftwareGroupId = input.SoftwareGroupId;
         report.ReportLevelId = input.ReportLevelId;
         report.UseDefaultServer = input.UseDefaultServer;
-        report.OperationJson = NormalizeOperationJson(input.OperationJson);
+        report.OperationConfigJson = BuildOperationConfig(input);
         report.UpdatedAtUtc = DateTime.UtcNow;
 
         if (input.Source == "Sql")
@@ -381,15 +404,6 @@ public sealed class AdminController : Controller
 
         TempData["AdminSuccessMessage"] = "گزارش حذف شد. اطلاعات آن به‌صورت Soft Delete در دیتابیس باقی مانده است.";
         return RedirectToAction(nameof(ManageReports));
-    }
-
-    private static string? NormalizeOperationJson(string? json)
-    {
-        if (string.IsNullOrWhiteSpace(json)) return null;
-        using var document = JsonDocument.Parse(json);
-        if (document.RootElement.ValueKind != JsonValueKind.Object)
-            throw new ArgumentException("ساختار تنظیمات عملیات معتبر نیست.");
-        return json;
     }
 
     private bool ValidateInput(CreateReportInput input, bool allowExistingExcel, bool hasExistingExcel = false)
@@ -504,6 +518,92 @@ public sealed class AdminController : Controller
         return ModelState.IsValid;
     }
 
+    private async Task<bool> ValidateOperationAsync(CreateReportInput input, int? currentReportId, CancellationToken cancellationToken)
+    {
+        if (!input.OperationEnabled)
+            return true;
+
+        input.OperationMappings ??= [];
+        if (string.IsNullOrWhiteSpace(input.OperationButtonText) || input.OperationButtonText.Trim().Length > 60)
+            ModelState.AddModelError(nameof(input.OperationButtonText), "متن دکمه عملیات الزامی است و حداکثر ۶۰ کاراکتر می‌تواند باشد.");
+
+        if (!input.OperationTargetReportId.HasValue || input.OperationTargetReportId == currentReportId)
+        {
+            ModelState.AddModelError(nameof(input.OperationTargetReportId), "گزارش مقصد معتبر را انتخاب کنید.");
+            return false;
+        }
+
+        var target = (await _reportRepository.FindAsync(
+            report => report.Id == input.OperationTargetReportId.Value && !report.IsDeleted, cancellationToken)).FirstOrDefault();
+        if (target is null)
+        {
+            ModelState.AddModelError(nameof(input.OperationTargetReportId), "گزارش مقصد پیدا نشد.");
+            return false;
+        }
+
+        var targetParameters = await _parameterRepository.FindAsync(
+            parameter => parameter.ReportDefinitionId == target.Id, cancellationToken);
+        var targetNames = targetParameters.Select(parameter => parameter.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var mappedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var mapping in input.OperationMappings)
+        {
+            if (string.IsNullOrWhiteSpace(mapping.ParameterName) ||
+                !targetNames.Contains(mapping.ParameterName) ||
+                !mappedNames.Add(mapping.ParameterName))
+            {
+                ModelState.AddModelError(nameof(input.OperationMappings), "نگاشت پارامترهای گزارش مقصد معتبر یا یکتا نیست.");
+                continue;
+            }
+
+            if (mapping.SourceType is not ("Column" or "Fixed"))
+                ModelState.AddModelError(nameof(input.OperationMappings), "نوع منبع مقدار پارامتر معتبر نیست.");
+            else if (string.IsNullOrWhiteSpace(mapping.SourceValue) ||
+                     mapping.SourceValue.Length > (mapping.SourceType == "Fixed" ? 4000 : 128))
+                ModelState.AddModelError(nameof(input.OperationMappings), "برای هر پارامتر، ستون مبدأ یا مقدار ثابت معتبر وارد کنید.");
+        }
+
+        if (mappedNames.Count != targetNames.Count)
+            ModelState.AddModelError(nameof(input.OperationMappings), "برای تمام پارامترهای گزارش مقصد باید منبع مقدار تعیین کنید.");
+
+        return ModelState.IsValid;
+    }
+
+    private static string? BuildOperationConfig(CreateReportInput input)
+    {
+        if (!input.OperationEnabled || !input.OperationTargetReportId.HasValue)
+            return null;
+
+        return JsonSerializer.Serialize(new ReportOperationConfig
+        {
+            ButtonText = input.OperationButtonText.Trim(),
+            TargetReportId = input.OperationTargetReportId.Value,
+            Mappings = input.OperationMappings.Select(mapping => new ReportOperationMapping
+            {
+                ParameterName = mapping.ParameterName.Trim(),
+                SourceType = mapping.SourceType,
+                SourceValue = mapping.SourceValue.Trim()
+            }).ToList()
+        });
+    }
+
+    private static bool TryReadOperation(string? json, out ReportOperationConfig? operation)
+    {
+        operation = null;
+        if (string.IsNullOrWhiteSpace(json))
+            return false;
+
+        try
+        {
+            operation = JsonSerializer.Deserialize<ReportOperationConfig>(json);
+            return operation is not null;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     private static bool IsValidFieldIdentifier(string? value) =>
         !string.IsNullOrWhiteSpace(value) && value.Length <= 128 &&
         Regex.IsMatch(value, "^[A-Za-z_][A-Za-z0-9_]*$");
@@ -547,7 +647,31 @@ public sealed class AdminController : Controller
         public string ExistingExcelFileName { get; set; } = string.Empty;
         public string SqlQuery { get; set; } = string.Empty;
         public List<ReportParameterInput> Parameters { get; set; } = [];
-        public string OperationJson { get; set; } = string.Empty;
+        public bool OperationEnabled { get; set; }
+        public string OperationButtonText { get; set; } = string.Empty;
+        public int? OperationTargetReportId { get; set; }
+        public List<ReportOperationMappingInput> OperationMappings { get; set; } = [];
+    }
+
+    public sealed class ReportOperationMappingInput
+    {
+        public string ParameterName { get; set; } = string.Empty;
+        public string SourceType { get; set; } = "Column";
+        public string SourceValue { get; set; } = string.Empty;
+    }
+
+    public sealed class ReportOperationConfig
+    {
+        public string ButtonText { get; set; } = string.Empty;
+        public int TargetReportId { get; set; }
+        public List<ReportOperationMapping> Mappings { get; set; } = [];
+    }
+
+    public sealed class ReportOperationMapping
+    {
+        public string ParameterName { get; set; } = string.Empty;
+        public string SourceType { get; set; } = "Column";
+        public string SourceValue { get; set; } = string.Empty;
     }
 
     public sealed class ReportParameterInput

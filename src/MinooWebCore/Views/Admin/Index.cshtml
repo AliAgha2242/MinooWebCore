@@ -14,6 +14,8 @@
     var reportLevels = ViewBag.ReportLevels as List<ReportLevel> ?? [];
     var availableServers = ViewBag.AvailableServers as List<ServerInfo> ?? [];
     var selectedServerIds = (Model.SelectedServerVahedeTejariSNs ?? []).ToHashSet();
+    var operationReportsJson = ViewBag.OperationReportsJson as string ?? "[]";
+    var savedOperationMappings = JsonSerializer.Serialize(Model.OperationMappings ?? [], new JsonSerializerOptions(JsonSerializerDefaults.Web));
 }
 <main class="admin-page">
     <aside class="admin-sidebar">
@@ -217,6 +219,34 @@
                     <div id="emptyParameters" class="report-empty-parameters">هنوز پارامتری تعریف نشده است. در صورت نیاز، «افزودن پارامتر» را انتخاب کنید.</div>
                 </section>
 
+                <section class="report-form-section">
+                    <div class="report-section-heading"><span class="report-step">بخش ۶ · عملیات</span><div><h3>اتصال به گزارش دیگر</h3><p>در صورت فعال‌سازی، برای هر ردیف نتیجه یک دکمه جهت اجرای گزارش مقصد نمایش داده می‌شود.</p></div></div>
+                    <label class="report-checkbox">
+                        <input asp-for="OperationEnabled" id="operationEnabled" type="checkbox" />
+                        <span class="report-checkbox-mark"></span>
+                        <span class="report-checkbox-copy"><strong>فعال‌سازی عملیات برای ردیف‌های گزارش</strong><small>با انتخاب این گزینه، تنظیمات اتصال به گزارش مقصد نمایش داده می‌شود.</small></span>
+                    </label>
+                    <div id="operationOptions" class="report-source-panel" hidden>
+                        <div class="report-basic-grid">
+                            <div class="report-field">
+                                <label asp-for="OperationButtonText">متن دکمه</label>
+                                <input asp-for="OperationButtonText" id="operationButtonText" maxlength="60" placeholder="مشاهده زیرمجموعه‌ها" />
+                            </div>
+                            <div class="report-field">
+                                <label asp-for="OperationTargetReportId">گزارش مقصد</label>
+                                <select asp-for="OperationTargetReportId" id="operationTargetReport">
+                                    <option value="">انتخاب گزارش مقصد</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="report-field">
+                            <strong>نگاشت پارامترهای گزارش مقصد</strong>
+                            <p class="report-field-help">برای هر پارامتر، نام ستون خروجی گزارش جاری یا یک مقدار ثابت وارد کنید.</p>
+                            <div id="operationMappings" class="report-parameter-list"></div>
+                        </div>
+                    </div>
+                </section>
+
                 <div class="report-form-actions">
                     <button type="submit" class="report-submit-button"><span>✓</span> @(isEdit ? "ذخیره تغییرات" : "ذخیره گزارش")</button>
                     <a asp-controller="Admin" asp-action="ManageReports" class="report-cancel-button">مدیریت گزارش‌ها</a>
@@ -245,8 +275,90 @@
             const pageSizeField = document.getElementById('pageSizeField');
             const pageSizeInput = pageSizeField.querySelector('input');
             const parameterList = document.getElementById('parameterList');
+            const operationEnabled = document.getElementById('operationEnabled');
+            const operationOptions = document.getElementById('operationOptions');
+            const operationButtonText = document.getElementById('operationButtonText');
+            const operationTarget = document.getElementById('operationTargetReport');
+            const operationMappings = document.getElementById('operationMappings');
+            const operationReports = @Html.Raw(operationReportsJson);
+            const savedMappings = @Html.Raw(savedOperationMappings);
+            const savedTargetId = @Html.Raw(JsonSerializer.Serialize(Model.OperationTargetReportId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? ""));
             const emptyParameters = document.getElementById('emptyParameters');
             let parameterIndex = 0;
+
+            function refreshOperationMappings() {
+                const report = operationReports.find(item => String(item.id) === operationTarget.value);
+                const previous = new Map([...operationMappings.querySelectorAll('.operation-mapping-card')].map(card => [
+                    card.dataset.parameterName,
+                    {
+                        sourceType: card.querySelector('.operation-source-type').value,
+                        sourceValue: card.querySelector('.operation-source-value').value
+                    }
+                ]));
+                operationMappings.innerHTML = '';
+                if (!report) return;
+
+                report.parameters.forEach((parameter, index) => {
+                    const saved = previous.get(parameter.name) || savedMappings.find(item => item.parameterName === parameter.name) || {};
+                    const card = document.createElement('div');
+                    card.className = 'report-parameter-card operation-mapping-card';
+                    card.dataset.parameterName = parameter.name;
+                    card.innerHTML = `
+                        <strong>${parameter.displayName} <small dir="ltr">(${parameter.name})</small></strong>
+                        <div class="report-parameter-grid">
+                            <div class="report-field">
+                                <label>منبع مقدار</label>
+                                <select class="operation-source-type" name="OperationMappings[${index}].SourceType">
+                                    <option value="Column">ستون گزارش جاری</option>
+                                    <option value="Fixed">مقدار ثابت</option>
+                                </select>
+                            </div>
+                            <div class="report-field">
+                                <label class="operation-source-label">نام ستون خروجی گزارش جاری</label>
+                                <input class="operation-source-value" name="OperationMappings[${index}].SourceValue" maxlength="4000" dir="ltr" required />
+                            </div>
+                        </div>
+                        <input type="hidden" name="OperationMappings[${index}].ParameterName" value="${parameter.name}" />
+                    `;
+                    const sourceType = card.querySelector('.operation-source-type');
+                    const sourceValue = card.querySelector('.operation-source-value');
+                    const sourceLabel = card.querySelector('.operation-source-label');
+                    sourceType.value = saved.sourceType || 'Column';
+                    sourceValue.value = saved.sourceValue || '';
+                    const sync = () => {
+                        const fixed = sourceType.value === 'Fixed';
+                        sourceLabel.textContent = fixed ? 'مقدار ثابت' : 'نام ستون خروجی گزارش جاری';
+                        sourceValue.maxLength = fixed ? 4000 : 128;
+                        sourceValue.placeholder = fixed ? 'مقدار موردنظر' : 'مثلاً ParentId';
+                    };
+                    sourceType.addEventListener('change', sync);
+                    sync();
+                    operationMappings.appendChild(card);
+                });
+            }
+
+            function updateOperationFields() {
+                const enabled = operationEnabled.checked;
+                operationOptions.hidden = !enabled;
+                operationOptions.querySelectorAll('input, select').forEach(field => field.disabled = !enabled);
+                operationButtonText.required = enabled;
+                operationTarget.required = enabled;
+                if (enabled) refreshOperationMappings();
+            }
+
+            operationReports.forEach(report => {
+                if (String(report.id) === String(@(Model.ReportId ?? 0))) return;
+                const option = document.createElement('option');
+                option.value = report.id;
+                option.textContent = report.name;
+                operationTarget.appendChild(option);
+            });
+            operationTarget.value = savedTargetId;
+            operationTarget.addEventListener('change', () => {
+                operationMappings.innerHTML = '';
+                refreshOperationMappings();
+            });
+            operationEnabled.addEventListener('change', updateOperationFields);
 
             function updateSourceFields() {
                 const isExcel = source.value === 'Excel';
@@ -404,6 +516,7 @@
             updatePagination();
             updateServerSelection();
 
+            updateOperationFields();
             const existingParameters = @Html.Raw(savedParameters);
             existingParameters.forEach(parameter => addParameter({
                 name: parameter.Name, displayName: parameter.DisplayName, type: parameter.Type,
