@@ -190,15 +190,6 @@ public sealed class AdminController : Controller
         return View("Reports", reports.OrderByDescending(x => x.CreatedAtUtc).ToList());
     }
 
-    [HttpGet]
-    public async Task<IActionResult> GetReportParameters(int id, CancellationToken cancellationToken)
-    {
-        var report = (await _reportRepository.FindAsync(x => x.Id == id && !x.IsDeleted, cancellationToken)).FirstOrDefault();
-        if (report is null) return NotFound();
-        var parameters = await _parameterRepository.FindAsync(x => x.ReportDefinitionId == id, cancellationToken);
-        return Json(parameters.OrderBy(x => x.SortOrder).Select(x => new { name = x.Name, displayName = x.DisplayName }));
-    }
-
     [HttpPost]
     [ValidateAntiForgeryToken]
     [RequestSizeLimit(21 * 1024 * 1024)]
